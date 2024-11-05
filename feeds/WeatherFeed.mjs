@@ -2,7 +2,7 @@ import { Feed } from './Feed.mjs'
 import axios from 'axios'
 import colors from 'colors/safe.js'
 
-const WEATHER_UPDATE_INTERVAL = 60 * 60 * 1000 // hourly
+const WEATHER_UPDATE_INTERVAL = 60 * 15 * 1000 // 15 minutes
 
 class WeatherFeed extends Feed {
   constructor(apiKey) {
