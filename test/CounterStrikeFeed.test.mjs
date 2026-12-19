@@ -1,0 +1,118 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  parseStandings,
+  fetchStandings,
+  fetchMatches,
+  isRelevant,
+  formatMatches,
+  describeError,
+} from '../feeds/CounterStrikeFeed.mjs'
+
+const table = Array.from({ length: 26 }, (_, i) =>
+  `| ${i + 1} | 1500 | ${i === 0 ? 'Natus Vincere' : 'Team ' + i} | roster | details |`
+).join('\n')
+const ranks = parseStandings(table)
+const now = Date.parse('2026-12-18T12:00:00Z')
+
+function match(id, names, region, status = 'not_started', timestamp = now + 3600000) {
+  return {
+    id,
+    opponents: names.map((name) => ({ opponent: { name } })),
+    tournament: { region },
+    league: { name: 'ESEA' },
+    status,
+    scheduled_at: new Date(timestamp).toISOString(),
+    end_at: status === 'finished' ? new Date(timestamp).toISOString() : null,
+  }
+}
+
+test('parses the top 25 only and rejects incomplete tables', () => {
+  assert.equal(ranks.size, 25)
+  assert.equal(ranks.get('natusvincere'), 1)
+  assert.equal(ranks.has('team25'), false)
+  assert.throws(() => parseStandings('broken'), /Incomplete/)
+})
+
+test('matches ranked teams or NA, not academy teams or partial names', () => {
+  assert.equal(isRelevant(match(1, ['NAVI'], 'EU'), ranks), true)
+  assert.equal(isRelevant(match(2, ['NAVI Junior'], 'EU'), ranks), false)
+  assert.equal(isRelevant(match(3, ['Unknown'], 'NA'), ranks), true)
+  assert.equal(isRelevant(match(4, [], 'EU'), ranks), false)
+})
+
+test('finds latest global VRS table, with previous-year fallback', async () => {
+  const calls = []
+  const get = async (url) => {
+    calls.push(url)
+    if (url.endsWith('/2027')) throw new Error('HTTP 404')
+    if (url.endsWith('/2026')) {
+      return {
+        json: async () => [
+          { name: 'standings_global_2026_11_02.md', download_url: 'old' },
+          { name: 'standings_europe_2026_12_10.md', download_url: 'regional' },
+          { name: 'standings_global_2026_12_07.md', download_url: 'latest' },
+        ],
+      }
+    }
+    assert.equal(url, 'latest')
+    return { text: async () => table }
+  }
+  assert.deepEqual(await fetchStandings(get, new Date('2027-01-01')), ranks)
+  assert.equal(calls.length, 3)
+})
+
+test('paginates match requests, attaches auth, and bounds schedule', async () => {
+  const calls = []
+  const get = async (url, headers) => {
+    const params = new URL(url).searchParams
+    calls.push(params)
+    assert.equal(headers.Authorization, 'Bearer dummy')
+    assert.ok(params.has('range[scheduled_at]'))
+    return { json: async () => params.get('page') === '1'
+      ? Array.from({ length: 100 }, (_, id) => ({ id }))
+      : [{ id: 100 }] }
+  }
+  assert.equal((await fetchMatches('upcoming', 'dummy', get, now)).length, 101)
+  assert.equal(calls.length, 2)
+})
+
+test('formats relevant fixtures, drops outdated fixtures and deduplicates snapshots', () => {
+  const snapshots = {
+    upcoming: [
+      match(1, ['NAVI'], 'EU'),
+      match(2, ['Unknown'], 'NA', 'not_started', now - 1),
+      match(3, ['Unranked'], 'EU'),
+      match(4, ['NAVI'], 'EU'),
+    ],
+    running: [match(4, ['NAVI'], 'EU', 'running')],
+    past: [match(5, ['Local'], 'NA', 'finished', now - 1000)],
+  }
+  const output = formatMatches(snapshots, ranks, now)
+  assert.match(output, /LIVE: #1 NAVI vs TBD/)
+  assert.match(output, /Fri 5:00 AM: #1 NAVI vs TBD/)
+  assert.match(output, /FINAL: Local vs TBD/)
+  assert.doesNotMatch(output, /Unknown|Unranked/)
+  assert.equal(output.split('\n').length, 3)
+})
+
+test('limits output and strips terminal control characters', () => {
+  const upcoming = Array.from({ length: 6 }, (_, i) =>
+    match(i, ['Local\x1b[31m'], 'NA')
+  )
+  const output = formatMatches({ upcoming, running: [], past: [] }, ranks, now)
+  assert.equal(output.split('\n').length, 3)
+  assert.match(output, /\+4 more/)
+  assert.equal(output.includes('\x1b'), false)
+})
+
+
+test('reports useful network errors without exposing API keys', () => {
+  const error = new Error('fetch failed: dummy-secret')
+  error.cause = { code: 'ECONNRESET' }
+  assert.equal(
+    describeError(error, 'dummy-secret'),
+    'fetch failed: [REDACTED] (ECONNRESET)'
+  )
+  assert.equal(describeError(new Error('HTTP 401')), 'HTTP 401')
+})
