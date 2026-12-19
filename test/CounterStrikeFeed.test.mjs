@@ -92,10 +92,10 @@ test('formats relevant fixtures, drops outdated fixtures and deduplicates snapsh
   const output = formatMatches(snapshots, ranks, now)
   assert.equal(colors.stripColors(output), [
     'LIVE',
-    '#1 NAVI vs TBD | ESEA',
+    '[VRS] #1 NAVI vs TBD | ESEA',
     '',
     'UPCOMING',
-    'Fri 05:00 - #1 NAVI vs TBD | ESEA',
+    'Fri 05:00 - [VRS] #1 NAVI vs TBD | ESEA',
   ].join('\n'))
   assert.doesNotMatch(output, /Unknown|Unranked|Local/)
 })
@@ -133,7 +133,7 @@ test('styles headings and times and annotates NA tournaments', () => {
     assert.ok(output.includes(colors.yellow.underline('LIVE')))
     assert.ok(output.includes(colors.yellow.underline('UPCOMING')))
     assert.ok(output.includes(colors.brightCyan('Fri 05:00')))
-    assert.ok(output.includes('Local vs TBD | ESEA [NA]'))
+    assert.ok(output.includes('[NA] Local vs TBD | ESEA'))
     assert.equal(output.split('[NA]').length - 1, 1)
   } finally {
     if (!wasEnabled) colors.disable()
@@ -143,4 +143,30 @@ test('styles headings and times and annotates NA tournaments', () => {
 test('renders both headings for an empty schedule', () => {
   const output = formatMatches({ running: [], upcoming: [], past: [] }, ranks, now)
   assert.equal(colors.stripColors(output), 'LIVE\nNone\n\nUPCOMING\nNone')
+})
+
+
+test('VRS designation takes precedence and matches are grouped by priority', () => {
+  const output = formatMatches({
+    running: [
+      match(1, ['Local'], 'NA', 'running'),
+      match(2, ['NAVI'], 'NA', 'running'),
+    ],
+    upcoming: [
+      match(3, ['Local'], 'NA', 'not_started', now + 1000 * 60 * 5),
+      match(4, ['NAVI'], 'NA', 'not_started', now + 1000 * 60 * 60 * 2),
+      match(5, ['NAVI'], 'EU', 'not_started', now + 1000 * 60 * 60),
+    ],
+    past: [],
+  }, ranks, now)
+  assert.equal(colors.stripColors(output), [
+    'LIVE',
+    '[VRS] #1 NAVI vs TBD | ESEA',
+    '[NA] Local vs TBD | ESEA',
+    '',
+    'UPCOMING',
+    'Fri 05:00 - [VRS] #1 NAVI vs TBD | ESEA',
+    'Fri 06:00 - [VRS] #1 NAVI vs TBD | ESEA',
+    'Fri 04:05 - [NA] Local vs TBD | ESEA',
+  ].join('\n'))
 })

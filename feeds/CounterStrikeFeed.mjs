@@ -113,15 +113,21 @@ function opponents(match) {
   return (match.opponents || []).map((entry) => entry.opponent).filter(Boolean)
 }
 
-function isNorthAmerican(match) {
-  return match.tournament && match.tournament.region === 'NA'
+function matchDesignation(match, ranks) {
+  if (opponents(match).some((team) => ranks.has(teamKey(team.name)))) {
+    return 'VRS'
+  }
+  if (match.tournament && match.tournament.region === 'NA') return 'NA'
+  return null
 }
 
 export function isRelevant(match, ranks) {
-  return (
-    isNorthAmerican(match) ||
-    opponents(match).some((team) => ranks.has(teamKey(team.name)))
-  )
+  return matchDesignation(match, ranks) !== null
+}
+
+function comparePriority(a, b, ranks) {
+  return Number(matchDesignation(b, ranks) === 'VRS') -
+    Number(matchDesignation(a, ranks) === 'VRS')
 }
 
 function clean(value) {
@@ -144,8 +150,8 @@ function formatMatch(match, ranks) {
   })
   while (teams.length < 2) teams.push('TBD')
   const event = clean(match.league && match.league.name)
-  const region = isNorthAmerican(match) ? ' [NA]' : ''
-  return `${teams.join(' vs ')}${event ? ' | ' + event : ''}${region}`
+  const designation = matchDesignation(match, ranks)
+  return `[${designation}] ${teams.join(' vs ')}${event ? ' | ' + event : ''}`
 }
 
 export function formatMatches(snapshots, ranks, now = Date.now()) {
@@ -163,11 +169,12 @@ export function formatMatches(snapshots, ranks, now = Date.now()) {
     match.status === 'finished' && Date.parse(match.end_at) >= now - 6 * HOUR
   )
   const running = relevant(snapshots.running, (match) => match.status === 'running')
+    .sort((a, b) => comparePriority(a, b, ranks))
   const upcoming = relevant(snapshots.upcoming, (match) =>
     match.status === 'not_started' &&
     Date.parse(match.scheduled_at) >= now &&
     Date.parse(match.scheduled_at) <= now + 24 * HOUR
-  ).sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at))
+  ).sort((a, b) => comparePriority(a, b, ranks) || Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at))
 
   const liveLines = running.map((match) => formatMatch(match, ranks))
   const upcomingLines = upcoming.map((match) => {
