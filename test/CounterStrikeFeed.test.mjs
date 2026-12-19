@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import colors from 'colors/safe.js'
 import {
   parseStandings,
   fetchStandings,
@@ -89,21 +90,23 @@ test('formats relevant fixtures, drops outdated fixtures and deduplicates snapsh
     past: [match(5, ['Local'], 'NA', 'finished', now - 1000)],
   }
   const output = formatMatches(snapshots, ranks, now)
-  assert.match(output, /LIVE: #1 NAVI vs TBD/)
-  assert.match(output, /Fri 5:00 AM: #1 NAVI vs TBD/)
-  assert.match(output, /FINAL: Local vs TBD/)
-  assert.doesNotMatch(output, /Unknown|Unranked/)
-  assert.equal(output.split('\n').length, 3)
+  assert.equal(colors.stripColors(output), [
+    'LIVE',
+    '#1 NAVI vs TBD | ESEA',
+    '',
+    'UPCOMING',
+    'Fri 05:00 - #1 NAVI vs TBD | ESEA',
+  ].join('\n'))
+  assert.doesNotMatch(output, /Unknown|Unranked|Local/)
 })
 
-test('limits output and strips terminal control characters', () => {
+test('includes all relevant matches and strips remote terminal control characters', () => {
   const upcoming = Array.from({ length: 6 }, (_, i) =>
     match(i, ['Local\x1b[31m'], 'NA')
   )
   const output = formatMatches({ upcoming, running: [], past: [] }, ranks, now)
-  assert.equal(output.split('\n').length, 3)
-  assert.match(output, /\+4 more/)
-  assert.equal(output.includes('\x1b'), false)
+  assert.equal(colors.stripColors(output).split('[NA]').length - 1, 6)
+  assert.equal(colors.stripColors(output).includes('\x1b'), false)
 })
 
 
@@ -115,4 +118,29 @@ test('reports useful network errors without exposing API keys', () => {
     'fetch failed: [REDACTED] (ECONNRESET)'
   )
   assert.equal(describeError(new Error('HTTP 401')), 'HTTP 401')
+})
+
+
+test('styles headings and times and annotates NA tournaments', () => {
+  const wasEnabled = colors.enabled
+  colors.enable()
+  try {
+    const output = formatMatches({
+      running: [match(1, ['Local'], 'NA', 'running')],
+      upcoming: [match(2, ['NAVI'], 'EU')],
+      past: [],
+    }, ranks, now)
+    assert.ok(output.includes(colors.yellow.underline('LIVE')))
+    assert.ok(output.includes(colors.yellow.underline('UPCOMING')))
+    assert.ok(output.includes(colors.brightCyan('Fri 05:00')))
+    assert.ok(output.includes('Local vs TBD | ESEA [NA]'))
+    assert.equal(output.split('[NA]').length - 1, 1)
+  } finally {
+    if (!wasEnabled) colors.disable()
+  }
+})
+
+test('renders both headings for an empty schedule', () => {
+  const output = formatMatches({ running: [], upcoming: [], past: [] }, ranks, now)
+  assert.equal(colors.stripColors(output), 'LIVE\nNone\n\nUPCOMING\nNone')
 })

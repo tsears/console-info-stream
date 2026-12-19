@@ -1,4 +1,5 @@
 import { Feed } from './Feed.mjs'
+import colors from 'colors/safe.js'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -112,9 +113,13 @@ function opponents(match) {
   return (match.opponents || []).map((entry) => entry.opponent).filter(Boolean)
 }
 
+function isNorthAmerican(match) {
+  return match.tournament && match.tournament.region === 'NA'
+}
+
 export function isRelevant(match, ranks) {
   return (
-    (match.tournament && match.tournament.region === 'NA') ||
+    isNorthAmerican(match) ||
     opponents(match).some((team) => ranks.has(teamKey(team.name)))
   )
 }
@@ -139,7 +144,8 @@ function formatMatch(match, ranks) {
   })
   while (teams.length < 2) teams.push('TBD')
   const event = clean(match.league && match.league.name)
-  return `${teams.join(' vs ')}${event ? ' | ' + event : ''}`
+  const region = isNorthAmerican(match) ? ' [NA]' : ''
+  return `${teams.join(' vs ')}${event ? ' | ' + event : ''}${region}`
 }
 
 export function formatMatches(snapshots, ranks, now = Date.now()) {
@@ -153,7 +159,7 @@ export function formatMatches(snapshots, ranks, now = Date.now()) {
       return true
     })
   // A completed match takes precedence over an older running/upcoming snapshot.
-  const past = relevant(snapshots.past, (match) =>
+  relevant(snapshots.past, (match) =>
     match.status === 'finished' && Date.parse(match.end_at) >= now - 6 * HOUR
   )
   const running = relevant(snapshots.running, (match) => match.status === 'running')
@@ -163,23 +169,25 @@ export function formatMatches(snapshots, ranks, now = Date.now()) {
     Date.parse(match.scheduled_at) <= now + 24 * HOUR
   ).sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at))
 
-  const lines = []
-  for (const match of running.slice(0, 2)) {
-    lines.push(`LIVE: ${formatMatch(match, ranks)}`)
-  }
-  for (const match of upcoming.slice(0, 2)) {
+  const liveLines = running.map((match) => formatMatch(match, ranks))
+  const upcomingLines = upcoming.map((match) => {
     const time = new Date(match.scheduled_at).toLocaleString('en-US', {
       weekday: 'short',
       hour: 'numeric',
       minute: '2-digit',
+      hour12: false,
       timeZone: 'America/Los_Angeles',
     })
-    lines.push(`${time}: ${formatMatch(match, ranks)}`)
-  }
-  if (past.length) lines.push(`FINAL: ${formatMatch(past[0], ranks)}`)
-  const remaining = running.length + upcoming.length + past.length - lines.length
-  if (remaining > 0) lines.push(`+${remaining} more matching fixtures/results`)
-  return lines.join('\n') || 'No matching fixtures in the next 24h or recent results'
+    return `${colors.brightCyan(time)} - ${formatMatch(match, ranks)}`
+  })
+
+  return [
+    colors.yellow.underline('LIVE'),
+    liveLines.join('\n') || 'None',
+    '',
+    colors.yellow.underline('UPCOMING'),
+    upcomingLines.join('\n') || 'None',
+  ].join('\n')
 }
 
 class CounterStrikeFeed extends Feed {
