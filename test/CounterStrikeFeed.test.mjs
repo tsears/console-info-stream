@@ -8,6 +8,8 @@ import {
   isRelevant,
   formatMatches,
   describeError,
+  fetchNews,
+  formatNews,
 } from '../feeds/CounterStrikeFeed.mjs'
 
 const table = Array.from({ length: 26 }, (_, i) =>
@@ -169,4 +171,32 @@ test('VRS designation takes precedence and matches are grouped by priority', () 
     'Fri 06:00 - [VRS] #1 NAVI vs TBD | ESEA',
     'Fri 04:05 - [NA] Local vs TBD | ESEA',
   ].join('\n'))
+})
+
+
+test('fetches HLTV RSS headlines newest first, decodes XML and limits duplicates', async () => {
+  const rss = `<?xml version="1.0"?>
+    <rss version="2.0"><channel><title>HLTV</title>
+      <item><title>Oldest</title><pubDate>Fri, 18 Dec 2026 00:00:00 GMT</pubDate></item>
+      <item><title>A &amp; B</title><pubDate>Fri, 18 Dec 2026 06:00:00 GMT</pubDate></item>
+      <item><title><![CDATA[Newest <fixture>]]></title><pubDate>Fri, 18 Dec 2026 07:00:00 GMT</pubDate></item>
+      <item><title>A &amp; B</title><pubDate>Fri, 18 Dec 2026 05:00:00 GMT</pubDate></item>
+      <item><title>Third</title><pubDate>Fri, 18 Dec 2026 04:00:00 GMT</pubDate></item>
+      <item><title>Fourth</title><pubDate>Fri, 18 Dec 2026 03:00:00 GMT</pubDate></item>
+      <item><title>Fifth</title><pubDate>Fri, 18 Dec 2026 02:00:00 GMT</pubDate></item>
+    </channel></rss>`
+  const get = async (url, headers) => {
+    assert.equal(url, 'https://www.hltv.org/rss/news')
+    assert.equal(headers, undefined)
+    return { text: async () => rss }
+  }
+  assert.deepEqual(await fetchNews(get), [
+    'Newest <fixture>', 'A & B', 'Third', 'Fourth', 'Fifth',
+  ])
+})
+
+test('rejects malformed RSS and formats news consistently with match sections', async () => {
+  await assert.rejects(fetchNews(async () => ({ text: async () => '<html>oops' })))
+  assert.equal(colors.stripColors(formatNews(['Headline'])), 'HLTV NEWS\nHeadline')
+  assert.equal(colors.stripColors(formatNews([])), 'HLTV NEWS\nNone')
 })

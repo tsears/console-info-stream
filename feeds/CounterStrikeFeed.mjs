@@ -1,5 +1,6 @@
 import { Feed } from './Feed.mjs'
 import colors from 'colors/safe.js'
+import Parser from 'rss-parser'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -7,6 +8,8 @@ const VRS_URL =
   'https://api.github.com/repos/ValveSoftware/counter-strike_regional_standings/contents/live'
 const PANDA_URL = 'https://api.pandascore.co/csgo/matches'
 const PAGE_SIZE = 100
+const HLTV_URL = 'https://www.hltv.org/rss/news'
+const HEADLINE_LIMIT = 5
 
 // Valve and PandaScore don't share organization IDs. Normalize exact names,
 // with explicit aliases for known differences (never match a substring).
@@ -136,6 +139,29 @@ function clean(value) {
   return String(value || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
 }
 
+export async function fetchNews(get = request) {
+  const response = await get(HLTV_URL)
+  const parser = new Parser()
+  const feed = await parser.parseString(await response.text())
+  const titles = new Set()
+  const articles = [...feed.items].sort(
+    (a, b) => (Date.parse(b.pubDate) || 0) - (Date.parse(a.pubDate) || 0),
+  )
+  for (const article of articles) {
+    const title = clean(article.title).trim()
+    if (title) titles.add(title)
+    if (titles.size === HEADLINE_LIMIT) break
+  }
+  return [...titles]
+}
+
+export function formatNews(headlines) {
+  return [
+    colors.yellow.underline('HLTV NEWS'),
+    headlines.join('\n') || 'None',
+  ].join('\n')
+}
+
 export function describeError(error, apiKey) {
   let reason = String(error.message || error)
   if (error.cause && error.cause.code) reason += ` (${error.cause.code})`
@@ -203,6 +229,7 @@ class CounterStrikeFeed extends Feed {
     this._name = 'Counter-Strike'
     this._apiKey = apiKey
     this._ranks = new Map()
+    this._headlines = []
     this._matches = { upcoming: [], running: [], past: [] }
     this._lastUpdate = {}
     this._failed = new Set()
@@ -211,11 +238,15 @@ class CounterStrikeFeed extends Feed {
       upcoming: 15 * MINUTE,
       running: MINUTE,
       past: 5 * MINUTE,
+      news: HOUR, // HLTV's RSS TTL is 60 minutes
     }
 
     // Each source has its own poll loop; never overlap requests for a source.
     this._poll('rankings', async () => {
       this._ranks = await fetchStandings()
+    })
+    this._poll('news', async () => {
+      this._headlines = await fetchNews()
     })
     for (const kind of ['upcoming', 'running', 'past']) {
       this._poll(kind, async () => {
@@ -253,7 +284,10 @@ class CounterStrikeFeed extends Feed {
   }
 
   get data() {
-    const output = formatMatches(this._matches, this._ranks)
+    const output = [
+      formatMatches(this._matches, this._ranks),
+      formatNews(this._headlines),
+    ].join('\n\n')
     return this.status === 'OK' ? output : `[${this.status}: partial/stale data]\n${output}`
   }
 }
