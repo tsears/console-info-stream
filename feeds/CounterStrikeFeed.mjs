@@ -125,6 +125,13 @@ function clean(value) {
   return String(value || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
 }
 
+export function describeError(error, apiKey) {
+  let reason = String(error.message || error)
+  if (error.cause && error.cause.code) reason += ` (${error.cause.code})`
+  if (apiKey) reason = reason.split(apiKey).join('[REDACTED]')
+  return clean(reason)
+}
+
 function formatMatch(match, ranks) {
   const teams = opponents(match).map((team) => {
     const rank = ranks.get(teamKey(team.name))
@@ -179,6 +186,7 @@ class CounterStrikeFeed extends Feed {
   constructor(apiKey) {
     super()
     this._name = 'Counter-Strike'
+    this._apiKey = apiKey
     this._ranks = new Map()
     this._matches = { upcoming: [], running: [], past: [] }
     this._lastUpdate = {}
@@ -210,7 +218,8 @@ class CounterStrikeFeed extends Feed {
     } catch (error) {
       // Retain last good data; don't log request configuration or credentials.
       this._failed.add(source)
-      console.error(`Counter-Strike: failed to refresh ${source}`)
+      const reason = describeError(error, this._apiKey)
+      console.error(`Counter-Strike: failed to refresh ${source}: ${reason}`)
     } finally {
       const retry = this._failed.has(source)
         ? Math.min(this._intervals[source], 5 * MINUTE)

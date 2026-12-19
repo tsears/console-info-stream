@@ -6,6 +6,7 @@ import {
   fetchMatches,
   isRelevant,
   formatMatches,
+  describeError,
 } from '../feeds/CounterStrikeFeed.mjs'
 
 const table = Array.from({ length: 26 }, (_, i) =>
@@ -103,4 +104,15 @@ test('limits output and strips terminal control characters', () => {
   assert.equal(output.split('\n').length, 3)
   assert.match(output, /\+4 more/)
   assert.equal(output.includes('\x1b'), false)
+})
+
+
+test('reports useful network errors without exposing API keys', () => {
+  const error = new Error('fetch failed: dummy-secret')
+  error.cause = { code: 'ECONNRESET' }
+  assert.equal(
+    describeError(error, 'dummy-secret'),
+    'fetch failed: [REDACTED] (ECONNRESET)'
+  )
+  assert.equal(describeError(new Error('HTTP 401')), 'HTTP 401')
 })
