@@ -12,9 +12,9 @@ the match schedule and status endpoints; no live-score subscription is needed.
 
 Shows matches involving a global Valve Regional Standings (VRS) top-25 team
 or a tournament with PandaScore region `NA` (all tiers). Displays running
-matches, upcoming matches in the next 24 hours, and recently finished matches
-(last six hours); output is capped to avoid flooding the console.
-Times are Pacific, like the weather feed.
+matches and upcoming matches in the next 24 hours in separate sections.
+North American tournaments are marked `[NA]`. Times are Pacific, like the
+weather feed. Recently finished matches are used to suppress stale fixtures.
 
 The latest published global VRS table is refreshed daily. Team names are
 normalized and matched using explicit aliases where necessary. There is no
