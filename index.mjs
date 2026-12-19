@@ -13,6 +13,10 @@ const calendarFeed = new feeds.CalendarFeed()
 
 feedInstances.push(initFeed, processInfoFeed, weatherFeed, calendarFeed)
 
+if (process.env.PANDASCORE_API_KEY) {
+  feedInstances.push(new feeds.CounterStrikeFeed(process.env.PANDASCORE_API_KEY))
+}
+
 // deal with some 'this' shenanigans
 const out = process.stdout.write.bind(process.stdout)
 const error = console.error.bind(console)
